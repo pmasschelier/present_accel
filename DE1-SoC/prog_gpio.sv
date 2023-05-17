@@ -7,7 +7,7 @@ module prog_gpio (
     output logic [31:0] avs_readdata,
     input [31:0] pio_i,
     output [31:0] pio_o,
-    output irq
+    output logic irq
 );
 
 // data :
@@ -27,15 +27,22 @@ logic [31:0] irq_pol;
 // ack
 // une écriture (quelle que soit la valeur) remet à zéro la sortie d’interruption
 // en lecture aucun effet
-logic [31:0] irq_ack;
+wire irq_ack = avs_write & (avs_address == 5'h10);
+wire irq_sig = |((irq_pol ^ data_in) & enable & irq_mask);
+
+always_ff @(posedge clk or negedge reset_n)
+	if(!reset_n)
+		irq <= 0;
+	else
+		if(irq_ack) irq <= 0;
+		else if(irq_sig) irq <= 1;
 
 always_comb begin 
 	case(avs_address)
-		32'h0: avs_readdata = data_in;
-		32'h4: avs_readdata = enable;
-		32'h8: avs_readdata = irq_mask;
-		32'hc: avs_readdata = irq_pol;
-		32'h10: avs_readdata = irq_ack;
+		5'h0: avs_readdata = data_in;
+		5'h4: avs_readdata = enable;
+		5'h8: avs_readdata = irq_mask;
+		5'hc: avs_readdata = irq_pol;
 	endcase
 end
 
@@ -46,15 +53,13 @@ always_ff @(posedge clk or negedge reset_n)
 		enable <= '0;
 		irq_mask <= '0;
 		irq_pol <= '0;
-		irq_ack <= '0;
 	end
 	else if (avs_write) 
 	case(avs_address)
-		32'h0: data_out <= enable & avs_writedata;
-		32'h4: enable <= avs_writedata;
-		32'h8: irq_mask <= avs_writedata;
-		32'hc: irq_pol <= avs_writedata;
-		32'h10: irq_ack <= avs_writedata;
+		5'h0: data_out <= enable & avs_writedata;
+		5'h4: enable <= avs_writedata;
+		5'h8: irq_mask <= avs_writedata;
+		5'hc: irq_pol <= avs_writedata;
 	endcase
 
 // Connexion des 10 bits de poids faible seront aussi connectés à la sortie leds
