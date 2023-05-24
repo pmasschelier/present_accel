@@ -43,6 +43,7 @@ always_comb begin
 		5'h4: avs_readdata = enable;
 		5'h8: avs_readdata = irq_mask;
 		5'hc: avs_readdata = irq_pol;
+		default: avs_readdata = '0;
 	endcase
 end
 
