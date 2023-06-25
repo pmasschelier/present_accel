@@ -38,6 +38,7 @@ wire[31:0]       num_blk_reg = R[6];
 wire[31:0]          ctrl_reg = R[7];
 
 wire start_dma = ctrl_reg;
+wire end_dma;
 
 // Avalon Target interface to update the registers
 always_ff @(posedge clk or negedge reset_n)
@@ -49,26 +50,60 @@ always_ff @(posedge clk or negedge reset_n)
 
 assign avs_readdata = R[avs_address[4:2]];
 
-enum logic [2: 0] { IDLE, R1, R2, CALC, W1, W2 } state;
+enum logic [3: 0] { IDLE, R1, R2, START_CALC, CALC, W1, W2 } state;
 
 always_ff @(posedge clk or negedge reset_n)
-	case(state)
-		IDLE: if(start_dma) state <= R1;
-		R1: if(!avm_waitrequest) state <= R2;
-		R2: if(!avm_waitrequest) state <= CALC;
-		CALC: state <= W1;
-		W1: if(!avm_waitrequest) state <= W2;
-		W2: if(!avm_waitrequest) state <= IDLE;
-	endcase
+	if(!reset_n)
+		state <= IDLE;
+	else
+		case(state)
+			IDLE: if(start_dma) state <= R1;
+			R1: if(!avm_waitrequest) state <= R2;
+			R2: if(!avm_waitrequest) state <= CALC;
+			CALC: if(end_dma) state <= W1;
+			W1: if(!avm_waitrequest) state <= W2;
+			W2: if(!avm_waitrequest) state <= IDLE;
+		endcase
+
+logic[31:0] ciphertext[0: 1];
+logic [31:0] plaintext[0: 1];
+
+present pst(
+	.clk(clk),
+	.nrst(reset_n),
+	.start(start_dma),
+	.eoc(end_dma),
+	.plaintext(plaintext),
+	.key(key_reg),
+	.ciphertext(ciphertext)
+);
 
 assign avm_read = (state == R1) || (state == R2);
+assign avm_write = (state == W1) || (state == W2);
+assign avm_writedata = state == W1 ? ciphertext[0] : ciphertext[1];
 
-logic [31:0] data[0: 1];
+logic[31: 0] counter;
+always_comb begin
+	case(state)
+		R1: avm_address = src_addr_reg + 2 * counter;
+		R2: avm_address = src_addr_reg + 2 * counter + 1;
+		W1: avm_address = dest_addr_reg + 2 * counter;
+		W2: avm_address = dest_addr_reg + 2 * counter + 1;
+		default: avm_address = '0;
+	endcase
+end
+
+
 always_ff @(posedge clk or negedge reset_n)
-	if(!avm_waitrequest && state == R1)
-		data[0] <= avm_readdata;
+	if(state == IDLE)
+		counter <= '0;
+	else if(!avm_waitrequest && state == R1)
+		plaintext[0] <= avm_readdata;
 	else if(!avm_waitrequest && state == R2)
-		data[1] <= avm_readdata;
-
+		plaintext[1] <= avm_readdata;
+	else if(!avm_waitrequest && state == W1)
+		avm_writedata <= ciphertext[0];
+	else if(!avm_waitrequest && state == W2)
+		counter <= counter + 1;
 
 endmodule
