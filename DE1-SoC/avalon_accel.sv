@@ -38,21 +38,24 @@ wire[31:0]       num_blk_reg = R[6];
 wire[31:0]          ctrl_reg = R[7];
 
 
-enum logic [3: 0] { IDLE, R1, R2, START_CALC, CALC, W1, W2 } state;
+enum logic [3: 0] { IDLE, R1, R2, START_CALC, CALC, W1, W2, IRQ } state;
 logic[31: 0] counter;
 
-wire start_dma = ctrl_reg && (counter != num_blk_reg);
+wire end_dma = (counter + 1 == num_blk_reg);
 wire write_back;
 
 // Avalon Target interface to update the registers
+wire[2: 0] reg_index = avs_address[4:2];
+
 always_ff @(posedge clk or negedge reset_n)
 	if(!reset_n)
 		for(int i=0; i<8;i++)
 			R[i] <= '0;
 	else if(avs_write)
-		R[avs_address[4:2]] <= avs_writedata;
+		R[reg_index] <= avs_writedata;
 
-assign avs_readdata = R[avs_address[4:2]];
+wire busy = state == CALC;
+assign avs_readdata = (reg_index != 7) ? R[reg_index] : {31'd0, busy};
 
 
 always_ff @(posedge clk or negedge reset_n)
@@ -62,44 +65,50 @@ always_ff @(posedge clk or negedge reset_n)
 	end
 	else
 		case(state)
-			IDLE: if(start_dma) begin
-				state <= R1;
+			IDLE: begin
 				counter <= '0;
+				if(ctrl_reg == 1)
+					state <= R1;
 			end
 			R1: if(!avm_waitrequest) state <= R2;
-			R2: if(!avm_waitrequest) state <= CALC;
+			R2: if(!avm_waitrequest) state <= START_CALC;
+			START_CALC: state <= CALC;
 			CALC: if(write_back) state <= W1;
 			W1: if(!avm_waitrequest) state <= W2;
 			W2: if(!avm_waitrequest) begin
-				state <= (counter + 1 == num_blk_reg) ? IDLE : R1;
+				state <= end_dma ? IRQ : R1;
 				counter <= counter + 1;
 			end
+			IRQ: if(ctrl_reg == 0) state <= IDLE;
 		endcase
 
-logic[63:0] ciphertext;
-logic [63:0] plaintext;
+logic [63:0] ciphertext;
+logic[1:0][31:0] plaintext;
+
+wire start_present = (state == START_CALC);
 
 present pst(
 	.clk(clk),
 	.nrst(reset_n),
-	.start(start_dma),
+	.start(start_present),
 	.eoc(write_back),
 	.plaintext(plaintext),
 	.key(key_reg),
 	.ciphertext(ciphertext)
 );
 
+logic[1:0][31:0] ciphertext_reg;
+
+always_ff @(posedge clk or negedge reset_n)
+	if(!reset_n)
+		ciphertext_reg <= '0;
+	else if(write_back)
+		ciphertext_reg <= ciphertext;
+
 assign avm_read = (state == R1) || (state == R2);
 assign avm_write = (state == W1) || (state == W2);
-assign avm_writedata = state == W1 ? ciphertext[31: 0] : ciphertext[63: 32]; // little endian
-assign irq = ctrl_reg && (counter == num_blk_reg);
-
-/*assign avm_address = 
-		state == R1 ? src_addr_reg + 2 * counter ? $2 :
-		state == R2 ? src_addr_reg + 2 * counter + 1 :
-		state == W1 ? dest_addr_reg + 2 * counter :
-		state == W2 ? dest_addr_reg + 2 * counter + 1 :
-		'0;*/
+assign avm_writedata = state == W1 ? ciphertext_reg[0] : ciphertext_reg[1]; // little endian
+assign irq = state == IRQ;
 
 always_comb begin
 	avm_address = '0;
@@ -115,9 +124,9 @@ end
 always_ff @(posedge clk)
 	if(!avm_waitrequest) begin
 		if(state == R1)
-			plaintext[31: 0] <= avm_readdata; // little endian
+			plaintext[0] <= avm_readdata; // little endian
 		else if(state == R2)
-			plaintext[63: 32] <= avm_readdata; // little endian
+			plaintext[1] <= avm_readdata; // little endian
 	end
 endmodule
 

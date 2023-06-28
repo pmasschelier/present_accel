@@ -3,35 +3,50 @@
 #include "nios2_irq.h"
 
 typedef struct {
-	uint32_t data;
-	uint32_t enable;
-	uint32_t irq_mask;
-	uint32_t irq_pol;
-	uint32_t irq_ack;
-} prog_gpio_t;
+    uint32_t k[4];
+    uint32_t src;
+    uint32_t dest;
+    uint32_t num;
+    uint32_t ctrl;
+} DMA_t;
 
-// define macros to access to the data registers of
-// the LEDs and SWs PIOs
-#define PROG_GPIO (*(volatile prog_gpio_t *)0x00009000)
+#define CRYPT_DSA (*(volatile DMA_t *)0x00009000)
 
-void updateLED(void)
+#define NB_BLOCKS 4 // NOMBRE DE BLOCKS DE 64 BITS À CHIFFRER
+
+uint32_t result_buffer[2 * NB_BLOCKS];
+
+void cryptEnd(void)
 {
-	PROG_GPIO.data = PROG_GPIO.data;
-	PROG_GPIO.irq_ack = 0;
+	simple_printf("CRYPTING ENDED...\n");
+	for(int i = 0; i < 2 * NB_BLOCKS; i++) {
+		if(i != 0)
+			simple_printf(".");
+		simple_printf("%x", result_buffer[i]);
+	}
+	simple_printf("\n");
+	CRYPT_DSA.ctrl = 0;
 }
+
+uint32_t data[] = {0xbade0000, 0xbade0001, 0xbade0002, 0xbade0003, 0xbade0004, 0xbade0005, 0xbade0006, 0xbade0007};
 
 int main(void)
 {
 	irq_enable();
-	RegisterISR(5, updateLED);
+	RegisterISR(6, cryptEnd);
 
 	simple_printf("Let's start...\n");
 
-	PROG_GPIO.enable = 0xffff;
-	PROG_GPIO.data = 0xffff;
-
-	PROG_GPIO.irq_mask = 0x3ff;
-	PROG_GPIO.irq_pol = 0;
+	CRYPT_DSA.ctrl = 0;
+	CRYPT_DSA.k[0] = 0xdeadbeef;
+	CRYPT_DSA.k[1] = 0xc01dcafe;
+	CRYPT_DSA.k[2] = 0xbadec0de;
+	CRYPT_DSA.k[3] = 0x8badf00d;
+	// static const char * data = "Hello World!....";
+	CRYPT_DSA.src = (uint32_t) &data[0];
+	CRYPT_DSA.dest = (uint32_t) result_buffer;
+    CRYPT_DSA.num = NB_BLOCKS;
+	CRYPT_DSA.ctrl = 1;
 
 	// never return
 	for (;;);
