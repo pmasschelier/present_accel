@@ -54,7 +54,7 @@ always_ff @(posedge clk or negedge reset_n)
 	else if(avs_write)
 		R[reg_index] <= avs_writedata;
 
-wire busy = state == CALC;
+wire busy = (state != IDLE && state != IRQ);
 assign avs_readdata = (reg_index != 7) ? R[reg_index] : {31'd0, busy};
 
 

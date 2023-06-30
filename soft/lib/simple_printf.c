@@ -36,6 +36,7 @@ int simple_printf(const char *fmt, ...)
 {
   register char *tmp;
   int val, i, count = 0;
+  unsigned int uval;
   char buf[SIZE_OF_BUF];
   va_list ap;
   va_start(ap, fmt);
@@ -85,14 +86,14 @@ again:
             val /= 10;
           } while (val);
           break;
-        case 'u':
-          val = va_arg(ap, unsigned int);
+		case 'u':
+          uval = (unsigned int)va_arg(ap, int);
           tmp = buf + SIZE_OF_BUF;
           *--tmp = '\0';
           do {
-            *--tmp = val % 10 + '0';
-            val /= 10;
-          } while (val);
+            *--tmp = uval % 10 + '0';
+            uval /= 10;
+          } while (uval);
           break;
         case 'o':
           val = va_arg(ap, int);
